@@ -452,6 +452,24 @@ export default function App() {
     requestAnimationFrame(() => { syncingScroll.current = false })
   }
 
+  const editorGesture = useRef(false)
+  const previewGesture = useRef(false)
+  const editorDragging = useRef(false)
+  const previewDragging = useRef(false)
+  const editorInputAt = useRef(0)
+  const markGesture = (pane: 'editor' | 'preview') => {
+    if (pane === 'editor') editorGesture.current = true
+    else previewGesture.current = true
+  }
+  const userScrolled = (pane: 'editor' | 'preview') => {
+    if (pane === 'editor' && performance.now() - editorInputAt.current < 150) return false
+    const gesture = pane === 'editor' ? editorGesture : previewGesture
+    const dragging = pane === 'editor' ? editorDragging : previewDragging
+    if (dragging.current) return true
+    if (gesture.current) { gesture.current = false; return true }
+    return false
+  }
+
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
@@ -577,11 +595,14 @@ export default function App() {
 
         <section className={`editor-stage mode-${viewMode}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addMedia(event.dataTransfer.files) }}>
           {viewMode !== 'preview' && <div className="editor-pane">
-            <textarea ref={editorRef} value={activeDraft.content} onChange={(event) => updateActive({ content: event.target.value })} onScroll={() => syncScroll('editor')} onKeyDown={handleEditorKeyDown}
+            <textarea ref={editorRef} value={activeDraft.content} onChange={(event) => { editorInputAt.current = performance.now(); updateActive({ content: event.target.value }) }} onScroll={() => { if (userScrolled('editor')) syncScroll('editor') }}
+              onWheel={() => markGesture('editor')} onPointerDown={() => { editorDragging.current = true; markGesture('editor') }} onPointerUp={() => { editorDragging.current = false }} onPointerCancel={() => { editorDragging.current = false }}
+              onKeyDown={(event) => { editorInputAt.current = performance.now(); handleEditorKeyDown(event) }}
               onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); addMedia(event.clipboardData.files) } }}
               placeholder="Start writing..." aria-label="Markdown editor" spellCheck />
           </div>}
-          {viewMode !== 'write' && <article ref={previewRef} className="preview-pane markdown-body" onScroll={() => syncScroll('preview')}><Markdown content={activeDraft.content} assetUrls={assetUrls} /></article>}
+          {viewMode !== 'write' && <article ref={previewRef} className="preview-pane markdown-body" onScroll={() => { if (userScrolled('preview')) syncScroll('preview') }}
+            onWheel={() => markGesture('preview')} onPointerDown={() => { previewDragging.current = true; markGesture('preview') }} onPointerUp={() => { previewDragging.current = false }} onPointerCancel={() => { previewDragging.current = false }}><Markdown content={activeDraft.content} assetUrls={assetUrls} /></article>}
         </section>
 
         <footer className="status-bar"><span>{words.toLocaleString()} words</span><span>{readingMinutes} min read</span><span className="status-spacer" /><span>Markdown + MDX</span><button onClick={() => setShortcutsOpen(true)} aria-label="Show keyboard shortcuts"><Keyboard size={15} /></button></footer>
