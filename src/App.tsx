@@ -159,7 +159,7 @@ export default function App() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [toast, setToast] = useState('')
-  const [dark, setDark] = useState(() => localStorage.getItem(THEME_KEY) === 'dark')
+  const [dark, setDark] = useState(() => localStorage.getItem(THEME_KEY) !== 'light')
   const [assets, setAssets] = useState<StoredAsset[]>([])
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({})
   const editorRef = useRef<HTMLTextAreaElement>(null)
