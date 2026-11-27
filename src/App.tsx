@@ -67,9 +67,9 @@ Start a new draft when you are ready.`
 
 const shortcuts = [
   ['New draft', '⌥ ⌘ N'], ['Export Markdown', '⌘ S'], ['Toggle preview', '⌘ P'],
-  ['Bold', '⌘ B'], ['Italic', '⌘ I'], ['Insert link', '⌘ L'],
-  ['Heading 1, 2, or 3', '⌘ 1 / 2 / 3'], ['Inline code', '⌘ E'], ['Code block', '⇧ ⌘ C'],
-  ['Bulleted list', '⇧ ⌘ U'], ['Numbered list', '⇧ ⌘ O'], ['Task list', '⇧ ⌘ T'],
+  ['Bold', '⌘ B'], ['Italic', '⌘ I'], ['Insert link', '⌥ ⌘ L'],
+  ['Heading 1, 2, or 3', '⌥ ⌘ 1 / 2 / 3'], ['Inline code', '⌘ E'], ['Code block', '⌥ ⌘ C'],
+  ['Bulleted list', '⇧ ⌘ U'], ['Numbered list', '⇧ ⌘ O'], ['Task list', '⌥ ⌘ T'],
   ['Strikethrough', '⇧ ⌘ X'], ['Quote', '⇧ ⌘ .'], ['Divider', '⇧ ⌘ H'],
   ['Show shortcuts', '⌘ /'],
 ]
@@ -456,18 +456,18 @@ export default function App() {
     const handleKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
-      if (mod && event.shiftKey && key === 'c') { event.preventDefault(); insertText('\n```\n', '\n```\n', 'code') }
-      else if (mod && event.shiftKey && key === 'u') { event.preventDefault(); formatList('bullet') }
+      if (mod && event.shiftKey && key === 'u') { event.preventDefault(); formatList('bullet') }
       else if (mod && event.shiftKey && key === 'o') { event.preventDefault(); formatList('numbered') }
-      else if (mod && event.shiftKey && key === 't') { event.preventDefault(); formatList('task') }
+      else if (mod && event.altKey && key === 't') { event.preventDefault(); formatList('task') }
       else if (mod && event.shiftKey && key === 'x') { event.preventDefault(); insertText('~~', '~~', 'strikethrough') }
       else if (mod && event.shiftKey && (key === '.' || event.code === 'Period')) { event.preventDefault(); transformLines((lines) => lines.map((line) => `> ${line.replace(/^>\s?/, '')}`)) }
       else if (mod && event.shiftKey && key === 'h') { event.preventDefault(); insertAtCursor('\n\n---\n\n') }
+      else if (mod && event.altKey && key === 'c') { event.preventDefault(); insertText('\n```\n', '\n```\n', 'code') }
       else if (mod && key === 'b') { event.preventDefault(); insertText('**', '**', 'bold text') }
       else if (mod && key === 'i') { event.preventDefault(); insertText('_', '_', 'italic text') }
-      else if (mod && key === 'l') { event.preventDefault(); insertText('[', '](https://)', 'link text') }
+      else if (mod && event.altKey && key === 'l') { event.preventDefault(); insertText('[', '](https://)', 'link text') }
       else if (mod && key === 'e') { event.preventDefault(); insertText('`', '`', 'code') }
-      else if (mod && ['1', '2', '3'].includes(key)) { event.preventDefault(); formatHeading(Number(key)) }
+      else if (mod && event.altKey && ['1', '2', '3'].includes(key)) { event.preventDefault(); formatHeading(Number(key)) }
       else if (mod && key === 's') { event.preventDefault(); exportDraft('md') }
       else if (mod && event.altKey && key === 'n') { event.preventDefault(); newDraft() }
       else if (mod && key === 'p') { event.preventDefault(); setViewMode((current) => current === 'write' ? 'split' : 'write') }
@@ -546,26 +546,26 @@ export default function App() {
 
         <div className="format-toolbar">
           <div className="format-group">
-            <button onClick={() => formatHeading(1)} aria-label="Heading 1" title="Heading 1 (⌘ 1)"><TextHOne size={18} /></button>
-            <button onClick={() => formatHeading(2)} aria-label="Heading 2" title="Heading 2 (⌘ 2)"><TextHTwo size={18} /></button>
-            <button onClick={() => formatHeading(3)} aria-label="Heading 3" title="Heading 3 (⌘ 3)"><TextHThree size={18} /></button>
+            <button onClick={() => formatHeading(1)} aria-label="Heading 1" title="Heading 1 (⌥ ⌘ 1)"><TextHOne size={18} /></button>
+            <button onClick={() => formatHeading(2)} aria-label="Heading 2" title="Heading 2 (⌥ ⌘ 2)"><TextHTwo size={18} /></button>
+            <button onClick={() => formatHeading(3)} aria-label="Heading 3" title="Heading 3 (⌥ ⌘ 3)"><TextHThree size={18} /></button>
             <button onClick={() => insertText('**', '**', 'bold text')} aria-label="Bold" title="Bold (⌘ B)"><TextB size={18} /></button>
             <button onClick={() => insertText('_', '_', 'italic text')} aria-label="Italic" title="Italic (⌘ I)"><TextItalic size={18} /></button>
-            <button onClick={() => insertText('[', '](https://)', 'link text')} aria-label="Link" title="Link (⌘ L)"><Link size={18} /></button>
+            <button onClick={() => insertText('[', '](https://)', 'link text')} aria-label="Link" title="Link (⌥ ⌘ L)"><Link size={18} /></button>
           </div>
           <span className="toolbar-divider" />
           <div className="format-group">
             <button onClick={() => formatList('bullet')} aria-label="Bulleted list" title="Bulleted list (⇧ ⌘ U)"><ListBullets size={18} /></button>
             <button onClick={() => transformLines((lines) => lines.map((line) => `> ${line.replace(/^>\s?/, '')}`))} aria-label="Quote" title="Quote (⇧ ⌘ .)"><Quotes size={18} /></button>
             <button onClick={() => insertText('`', '`', 'code')} aria-label="Inline code" title="Inline code (⌘ E)"><Code size={18} /></button>
-            <button onClick={() => insertText('\n```\n', '\n```\n', 'code')} aria-label="Code block" title="Code block (⇧ ⌘ C)"><CodeBlock size={18} /></button>
+            <button onClick={() => insertText('\n```\n', '\n```\n', 'code')} aria-label="Code block" title="Code block (⌥ ⌘ C)"><CodeBlock size={18} /></button>
             <button onClick={() => insertAtCursor('\n\n---\n\n')} aria-label="Divider" title="Divider (⇧ ⌘ H)"><Minus size={18} /></button>
           </div>
           <div className="more-wrap">
             <button className={`more-button ${moreOpen ? 'active' : ''}`} onClick={() => setMoreOpen((current) => !current)} aria-label="More formatting" aria-expanded={moreOpen}><DotsThree size={20} weight="bold" /></button>
             {moreOpen && <div className="more-menu">
               <button onClick={() => runMoreAction(() => formatList('numbered'))}><ListNumbers size={17} />Numbered list<kbd>⇧ ⌘ O</kbd></button>
-              <button onClick={() => runMoreAction(() => formatList('task'))}><ListChecks size={17} />Task list<kbd>⇧ ⌘ T</kbd></button>
+              <button onClick={() => runMoreAction(() => formatList('task'))}><ListChecks size={17} />Task list<kbd>⌥ ⌘ T</kbd></button>
               <button onClick={() => runMoreAction(() => insertText('~~', '~~', 'strikethrough'))}><TextStrikethrough size={17} />Strikethrough<kbd>⇧ ⌘ X</kbd></button>
               <button onClick={() => runMoreAction(() => insertAtCursor('\n\n---\n\n'))}><Minus size={17} />Divider<kbd>⇧ ⌘ H</kbd></button>
             </div>}
