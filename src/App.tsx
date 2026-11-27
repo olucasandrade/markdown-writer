@@ -66,7 +66,7 @@ Write in **Markdown**, keep an eye on the live preview, and use shortcuts for th
 Start a new draft when you are ready.`
 
 const shortcuts = [
-  ['New draft', '⌘ N'], ['Export Markdown', '⌘ S'], ['Toggle preview', '⌘ P'],
+  ['New draft', '⌥ ⌘ N'], ['Export Markdown', '⌘ S'], ['Toggle preview', '⌘ P'],
   ['Bold', '⌘ B'], ['Italic', '⌘ I'], ['Insert link', '⌘ L'],
   ['Heading 1, 2, or 3', '⌘ 1 / 2 / 3'], ['Inline code', '⌘ E'], ['Code block', '⇧ ⌘ C'],
   ['Bulleted list', '⇧ ⌘ U'], ['Numbered list', '⇧ ⌘ O'], ['Task list', '⇧ ⌘ T'],
@@ -469,7 +469,7 @@ export default function App() {
       else if (mod && key === 'e') { event.preventDefault(); insertText('`', '`', 'code') }
       else if (mod && ['1', '2', '3'].includes(key)) { event.preventDefault(); formatHeading(Number(key)) }
       else if (mod && key === 's') { event.preventDefault(); exportDraft('md') }
-      else if (mod && key === 'n') { event.preventDefault(); newDraft() }
+      else if (mod && event.altKey && key === 'n') { event.preventDefault(); newDraft() }
       else if (mod && key === 'p') { event.preventDefault(); setViewMode((current) => current === 'write' ? 'split' : 'write') }
       else if (mod && key === '/') { event.preventDefault(); setShortcutsOpen(true) }
       else if (event.key === 'Escape') { setShortcutsOpen(false); setDeleteOpen(false); setExportOpen(false); setMoreOpen(false); setSidebarOpen(false) }
@@ -489,7 +489,7 @@ export default function App() {
           <span className="brand-name">markdown.writer</span>
           <button className="icon-button sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar"><X size={18} /></button>
         </div>
-        <button className="new-draft-button" onClick={newDraft}><Plus size={17} weight="bold" />New draft<kbd>⌘ N</kbd></button>
+        <button className="new-draft-button" onClick={newDraft}><Plus size={17} weight="bold" />New draft<kbd>⌥ ⌘ N</kbd></button>
         <div className="search-box">
           <MagnifyingGlass size={15} />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a draft" aria-label="Find a draft" />
