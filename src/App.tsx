@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
@@ -139,7 +139,7 @@ const WriterMark = () => (
   </svg>
 )
 
-const Markdown = ({ content, assetUrls }: { content: string; assetUrls: Record<string, string> }) => (
+const Markdown = memo(({ content, assetUrls }: { content: string; assetUrls: Record<string, string> }) => (
   <ReactMarkdown
     remarkPlugins={[remarkGfm]}
     rehypePlugins={[rehypeRaw]}
@@ -148,7 +148,7 @@ const Markdown = ({ content, assetUrls }: { content: string; assetUrls: Record<s
       video: ({ node: _node, src, ...props }) => <video {...props} src={typeof src === 'string' && assetUrls[src] ? assetUrls[src] : src} />,
     }}
   >{content}</ReactMarkdown>
-)
+))
 
 export default function App() {
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts)
@@ -170,6 +170,7 @@ export default function App() {
   const [dark, setDark] = useState(() => localStorage.getItem(THEME_KEY) !== 'light')
   const [assets, setAssets] = useState<StoredAsset[]>([])
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({})
+  const [previewContent, setPreviewContent] = useState(() => (drafts.find((draft) => draft.id === activeId) ?? drafts[0]).content)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLElement>(null)
   const pdfRef = useRef<HTMLDivElement>(null)
@@ -212,7 +213,14 @@ export default function App() {
         if (path && assetUrls[path]) element.src = assetUrls[path]
       })
     }
-  }, [activeDraft.content, assetUrls, viewMode])
+  }, [previewContent, assetUrls, viewMode])
+
+  useEffect(() => {
+    // Re-parsing the whole document blocks the main thread, so the preview
+    // trails the editor briefly instead of re-rendering on every keystroke.
+    const timer = setTimeout(() => setPreviewContent(activeDraft.content), 250)
+    return () => clearTimeout(timer)
+  }, [activeDraft.content])
 
   useEffect(() => {
     setSaveState('saving')
@@ -686,13 +694,13 @@ export default function App() {
               placeholder="Start writing..." aria-label="Markdown editor" spellCheck />
           </div>}
           {viewMode !== 'write' && <article ref={previewRef} className="preview-pane markdown-body" onScroll={() => { if (userScrolled('preview')) syncScroll('preview') }}
-            onWheel={() => markGesture('preview')} onPointerDown={() => { previewDragging.current = true; markGesture('preview') }} onPointerUp={() => { previewDragging.current = false }} onPointerCancel={() => { previewDragging.current = false }}><Markdown content={activeDraft.content} assetUrls={assetUrls} /></article>}
+            onWheel={() => markGesture('preview')} onPointerDown={() => { previewDragging.current = true; markGesture('preview') }} onPointerUp={() => { previewDragging.current = false }} onPointerCancel={() => { previewDragging.current = false }}><Markdown content={previewContent} assetUrls={assetUrls} /></article>}
         </section>
 
         <footer className="status-bar"><span>{words.toLocaleString()} words</span><span>{readingMinutes} min read</span><span className="status-spacer" /><span>Markdown + MDX</span><button onClick={() => setShortcutsOpen(true)} aria-label="Show keyboard shortcuts"><Keyboard size={15} /></button></footer>
       </main>
 
-      <div className="pdf-render" ref={pdfRef} aria-hidden="true"><article className="markdown-body"><Markdown content={activeDraft.content} assetUrls={assetUrls} /></article></div>
+      <div className="pdf-render" ref={pdfRef} aria-hidden="true"><article className="markdown-body"><Markdown content={previewContent} assetUrls={assetUrls} /></article></div>
       <input ref={mediaInputRef} className="visually-hidden" type="file" accept="image/*,video/*" multiple onChange={(event) => { if (event.target.files) addMedia(event.target.files); event.target.value = '' }} />
       <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.mdx,.markdown,.txt,text/markdown,text/plain" onChange={(event) => { importFile(event.target.files?.[0]); event.target.value = '' }} />
 
