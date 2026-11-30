@@ -673,7 +673,7 @@ export default function App() {
           </div>
           <span className="toolbar-divider" />
           <button className="add-media-button" onClick={() => mediaInputRef.current?.click()}><Paperclip size={17} />Add media</button>
-          <button className="add-media-button" onClick={() => setGifOpen(true)} aria-label="Insert a GIF" title="Insert a GIF"><Gif size={17} />GIF</button>
+          <button className="add-media-button" onClick={() => setGifOpen(true)} aria-label="Insert a GIF" title="Insert a GIF"><Gif size={17} /></button>
           <span className="paste-hint"><Image size={14} /><VideoCamera size={14} />or paste into the editor</span>
         </div>
 
