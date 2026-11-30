@@ -6,7 +6,9 @@ A markdown writing app built with React, Vite, and Tailwind CSS. Write in Markdo
 
 - Live preview as you write
 - Keyboard shortcuts (new draft, export, toggle preview)
+- Smart bold/italic toggles: pressing the shortcut again removes the formatting
 - Paste images and videos directly into the editor (stored in IndexedDB)
+- Search and insert GIFs from GIPHY
 - Export as Markdown or MDX
 - PDF export via jspdf/html2canvas
 
@@ -22,6 +24,16 @@ A markdown writing app built with React, Vite, and Tailwind CSS. Write in Markdo
 npm install
 npm run dev
 ```
+
+### GIF search (GIPHY)
+
+GIF search uses the [GIPHY API](https://developers.giphy.com/). Create a free API key, then set it in a `.env.local` file (or in your hosting provider's environment variables):
+
+```
+VITE_GIPHY_API_KEY=your-key-here
+```
+
+Restart the dev server after adding it. Without a key, the app still works — the GIF picker just shows setup instructions.
 
 ## Build
 

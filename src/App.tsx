@@ -14,6 +14,7 @@ import {
   FilePdf,
   FileZip,
   FolderOpen,
+  Gif,
   Image,
   Keyboard,
   Link,
@@ -44,8 +45,11 @@ const THEME_KEY = 'inkwell.theme'
 
 type Draft = { id: string; title: string; content: string; updatedAt: number; assetPaths?: string[] }
 type StoredAsset = { path: string; name: string; type: string; blob: Blob }
+type GifResult = { id: string; title: string; images: { fixed_height_small: { url: string }; downsized: { url: string } } }
 type ViewMode = 'write' | 'split' | 'preview'
 type SaveState = 'saved' | 'saving' | 'error'
+
+const GIPHY_API_KEY = import.meta.env.VITE_GIPHY_API_KEY as string | undefined
 
 const welcomeContent = `# A quieter place to write
 
@@ -157,6 +161,10 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
+  const [gifQuery, setGifQuery] = useState('')
+  const [gifResults, setGifResults] = useState<GifResult[]>([])
+  const [gifLoading, setGifLoading] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [toast, setToast] = useState('')
   const [dark, setDark] = useState(() => localStorage.getItem(THEME_KEY) !== 'light')
@@ -224,6 +232,32 @@ export default function App() {
     localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
   }, [dark])
 
+  useEffect(() => {
+    if (!gifOpen || !GIPHY_API_KEY) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      setGifLoading(true)
+      try {
+        const query = gifQuery.trim()
+        const endpoint = query
+          ? `https://api.giphy.com/v1/gifs/search?api_key=${GIPHY_API_KEY}&q=${encodeURIComponent(query)}&limit=24&rating=pg`
+          : `https://api.giphy.com/v1/gifs/trending?api_key=${GIPHY_API_KEY}&limit=24&rating=pg`
+        const response = await fetch(endpoint, { signal: controller.signal })
+        if (!response.ok) throw new Error(`GIPHY responded ${response.status}`)
+        const data = await response.json() as { data?: GifResult[] }
+        setGifResults(data.data ?? [])
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') {
+          setGifResults([])
+          notify('GIF search failed. Please try again.')
+        }
+      } finally {
+        setGifLoading(false)
+      }
+    }, gifQuery.trim() ? 400 : 0)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [gifOpen, gifQuery, notify])
+
   const updateActive = useCallback((patch: Partial<Draft>) => {
     setDrafts((current) => current.map((draft) => draft.id === activeId ? { ...draft, ...patch, updatedAt: Date.now() } : draft))
   }, [activeId])
@@ -265,6 +299,46 @@ export default function App() {
     })
   }, [activeDraft.content, updateActive])
 
+  const toggleInline = useCallback((marker: string, fallback: string) => {
+    const editor = editorRef.current
+    if (!editor) return
+    const start = editor.selectionStart
+    const end = editor.selectionEnd
+    const content = activeDraft.content
+    const before = content.slice(0, start)
+    const after = content.slice(end)
+    const selected = content.slice(start, end)
+
+    if (selected.length > marker.length * 2 && selected.startsWith(marker) && selected.endsWith(marker)) {
+      const inner = selected.slice(marker.length, -marker.length)
+      updateActive({ content: before + inner + after })
+      requestAnimationFrame(() => {
+        editor.focus()
+        editor.setSelectionRange(start, start + inner.length)
+      })
+      return
+    }
+    if (before.endsWith(marker) && after.startsWith(marker)) {
+      updateActive({ content: before.slice(0, -marker.length) + selected + after.slice(marker.length) })
+      requestAnimationFrame(() => {
+        editor.focus()
+        editor.setSelectionRange(start - marker.length, end - marker.length)
+      })
+      return
+    }
+    // Markers must hug non-whitespace text or CommonMark leaves them literal.
+    const lead = /^\s*/.exec(selected)?.[0] ?? ''
+    const trail = /\s*$/.exec(selected)?.[0] ?? ''
+    const core = selected.slice(lead.length, selected.length - trail.length) || fallback
+    const insertion = `${lead}${marker}${core}${marker}${trail}`
+    updateActive({ content: before + insertion + after })
+    requestAnimationFrame(() => {
+      editor.focus()
+      const selectionStart = start + lead.length + marker.length
+      editor.setSelectionRange(selectionStart, selectionStart + core.length)
+    })
+  }, [activeDraft.content, updateActive])
+
   const transformLines = useCallback((transform: (lines: string[]) => string[]) => {
     const editor = editorRef.current
     if (!editor) return
@@ -300,6 +374,14 @@ export default function App() {
     const position = editor?.selectionStart ?? activeDraft.content.length
     updateActive({ content: activeDraft.content.slice(0, position) + text + activeDraft.content.slice(position) })
   }, [activeDraft.content, updateActive])
+
+  const insertGif = useCallback((gif: GifResult) => {
+    const alt = (gif.title || 'GIF').replace(/[[\]()]/g, '')
+    insertAtCursor(`\n\n![${alt}](${gif.images.downsized.url})\n\n`)
+    setGifOpen(false)
+    setGifQuery('')
+    notify('GIF added to your draft')
+  }, [insertAtCursor, notify])
 
   const handleEditorKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return
@@ -472,29 +554,30 @@ export default function App() {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.target instanceof HTMLElement && event.target.closest('.gif-modal')) return
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       if (mod && event.shiftKey && key === 'u') { event.preventDefault(); formatList('bullet') }
       else if (mod && event.shiftKey && key === 'o') { event.preventDefault(); formatList('numbered') }
       else if (mod && event.altKey && key === 't') { event.preventDefault(); formatList('task') }
-      else if (mod && event.shiftKey && key === 'x') { event.preventDefault(); insertText('~~', '~~', 'strikethrough') }
+      else if (mod && event.shiftKey && key === 'x') { event.preventDefault(); toggleInline('~~', 'strikethrough') }
       else if (mod && event.shiftKey && (key === '.' || event.code === 'Period')) { event.preventDefault(); transformLines((lines) => lines.map((line) => `> ${line.replace(/^>\s?/, '')}`)) }
       else if (mod && event.shiftKey && key === 'h') { event.preventDefault(); insertAtCursor('\n\n---\n\n') }
       else if (mod && event.altKey && key === 'c') { event.preventDefault(); insertText('\n```\n', '\n```\n', 'code') }
-      else if (mod && key === 'b') { event.preventDefault(); insertText('**', '**', 'bold text') }
-      else if (mod && key === 'i') { event.preventDefault(); insertText('_', '_', 'italic text') }
+      else if (mod && key === 'b') { event.preventDefault(); toggleInline('**', 'bold text') }
+      else if (mod && key === 'i') { event.preventDefault(); toggleInline('_', 'italic text') }
       else if (mod && event.altKey && key === 'l') { event.preventDefault(); insertText('[', '](https://)', 'link text') }
-      else if (mod && key === 'e') { event.preventDefault(); insertText('`', '`', 'code') }
+      else if (mod && key === 'e') { event.preventDefault(); toggleInline('`', 'code') }
       else if (mod && event.altKey && ['1', '2', '3'].includes(key)) { event.preventDefault(); formatHeading(Number(key)) }
       else if (mod && key === 's') { event.preventDefault(); exportDraft('md') }
       else if (mod && event.altKey && key === 'n') { event.preventDefault(); newDraft() }
       else if (mod && key === 'p') { event.preventDefault(); setViewMode((current) => current === 'write' ? 'split' : 'write') }
       else if (mod && key === '/') { event.preventDefault(); setShortcutsOpen(true) }
-      else if (event.key === 'Escape') { setShortcutsOpen(false); setDeleteOpen(false); setExportOpen(false); setMoreOpen(false); setSidebarOpen(false) }
+      else if (event.key === 'Escape') { setShortcutsOpen(false); setDeleteOpen(false); setExportOpen(false); setMoreOpen(false); setSidebarOpen(false); setGifOpen(false) }
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [exportDraft, formatHeading, formatList, insertAtCursor, insertText, newDraft, transformLines])
+  }, [exportDraft, formatHeading, formatList, insertAtCursor, insertText, newDraft, toggleInline, transformLines])
 
   const runMoreAction = (action: () => void) => { action(); setMoreOpen(false) }
 
@@ -567,15 +650,15 @@ export default function App() {
             <button onClick={() => formatHeading(1)} aria-label="Heading 1" title="Heading 1 (⌥ ⌘ 1)"><TextHOne size={18} /></button>
             <button onClick={() => formatHeading(2)} aria-label="Heading 2" title="Heading 2 (⌥ ⌘ 2)"><TextHTwo size={18} /></button>
             <button onClick={() => formatHeading(3)} aria-label="Heading 3" title="Heading 3 (⌥ ⌘ 3)"><TextHThree size={18} /></button>
-            <button onClick={() => insertText('**', '**', 'bold text')} aria-label="Bold" title="Bold (⌘ B)"><TextB size={18} /></button>
-            <button onClick={() => insertText('_', '_', 'italic text')} aria-label="Italic" title="Italic (⌘ I)"><TextItalic size={18} /></button>
+            <button onClick={() => toggleInline('**', 'bold text')} aria-label="Bold" title="Bold (⌘ B)"><TextB size={18} /></button>
+            <button onClick={() => toggleInline('_', 'italic text')} aria-label="Italic" title="Italic (⌘ I)"><TextItalic size={18} /></button>
             <button onClick={() => insertText('[', '](https://)', 'link text')} aria-label="Link" title="Link (⌥ ⌘ L)"><Link size={18} /></button>
           </div>
           <span className="toolbar-divider" />
           <div className="format-group">
             <button onClick={() => formatList('bullet')} aria-label="Bulleted list" title="Bulleted list (⇧ ⌘ U)"><ListBullets size={18} /></button>
             <button onClick={() => transformLines((lines) => lines.map((line) => `> ${line.replace(/^>\s?/, '')}`))} aria-label="Quote" title="Quote (⇧ ⌘ .)"><Quotes size={18} /></button>
-            <button onClick={() => insertText('`', '`', 'code')} aria-label="Inline code" title="Inline code (⌘ E)"><Code size={18} /></button>
+            <button onClick={() => toggleInline('`', 'code')} aria-label="Inline code" title="Inline code (⌘ E)"><Code size={18} /></button>
             <button onClick={() => insertText('\n```\n', '\n```\n', 'code')} aria-label="Code block" title="Code block (⌥ ⌘ C)"><CodeBlock size={18} /></button>
             <button onClick={() => insertAtCursor('\n\n---\n\n')} aria-label="Divider" title="Divider (⇧ ⌘ H)"><Minus size={18} /></button>
           </div>
@@ -584,12 +667,13 @@ export default function App() {
             {moreOpen && <div className="more-menu">
               <button onClick={() => runMoreAction(() => formatList('numbered'))}><ListNumbers size={17} />Numbered list<kbd>⇧ ⌘ O</kbd></button>
               <button onClick={() => runMoreAction(() => formatList('task'))}><ListChecks size={17} />Task list<kbd>⌥ ⌘ T</kbd></button>
-              <button onClick={() => runMoreAction(() => insertText('~~', '~~', 'strikethrough'))}><TextStrikethrough size={17} />Strikethrough<kbd>⇧ ⌘ X</kbd></button>
+              <button onClick={() => runMoreAction(() => toggleInline('~~', 'strikethrough'))}><TextStrikethrough size={17} />Strikethrough<kbd>⇧ ⌘ X</kbd></button>
               <button onClick={() => runMoreAction(() => insertAtCursor('\n\n---\n\n'))}><Minus size={17} />Divider<kbd>⇧ ⌘ H</kbd></button>
             </div>}
           </div>
           <span className="toolbar-divider" />
           <button className="add-media-button" onClick={() => mediaInputRef.current?.click()}><Paperclip size={17} />Add media</button>
+          <button className="add-media-button" onClick={() => setGifOpen(true)} aria-label="Insert a GIF" title="Insert a GIF"><Gif size={17} />GIF</button>
           <span className="paste-hint"><Image size={14} /><VideoCamera size={14} />or paste into the editor</span>
         </div>
 
@@ -611,6 +695,27 @@ export default function App() {
       <div className="pdf-render" ref={pdfRef} aria-hidden="true"><article className="markdown-body"><Markdown content={activeDraft.content} assetUrls={assetUrls} /></article></div>
       <input ref={mediaInputRef} className="visually-hidden" type="file" accept="image/*,video/*" multiple onChange={(event) => { if (event.target.files) addMedia(event.target.files); event.target.value = '' }} />
       <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.mdx,.markdown,.txt,text/markdown,text/plain" onChange={(event) => { importFile(event.target.files?.[0]); event.target.value = '' }} />
+
+      {gifOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setGifOpen(false) }}>
+        <section className="modal gif-modal" role="dialog" aria-modal="true" aria-labelledby="gif-title">
+          <div className="modal-header"><div><Gif size={20} /><h2 id="gif-title">Insert a GIF</h2></div><button className="icon-button" onClick={() => setGifOpen(false)} aria-label="Close GIF picker"><X size={18} /></button></div>
+          {GIPHY_API_KEY ? <>
+            <div className="search-box gif-search">
+              <MagnifyingGlass size={15} />
+              <input autoFocus value={gifQuery} onChange={(event) => setGifQuery(event.target.value)} placeholder="Search GIPHY" aria-label="Search GIFs" />
+              {gifQuery && <button onClick={() => setGifQuery('')} aria-label="Clear GIF search"><X size={13} /></button>}
+            </div>
+            <div className="gif-grid">
+              {gifResults.map((gif) => (
+                <button key={gif.id} onClick={() => insertGif(gif)} title={gif.title}><img src={gif.images.fixed_height_small.url} alt={gif.title} loading="lazy" /></button>
+              ))}
+              {gifLoading && <div className="gif-status">Searching...</div>}
+              {!gifLoading && !gifResults.length && <div className="gif-status">{gifQuery.trim() ? 'No GIFs match that search.' : 'Type to search GIFs.'}</div>}
+            </div>
+            <p className="gif-attribution">Powered by GIPHY</p>
+          </> : <p className="modal-note">GIF search uses the GIPHY API. Create a free key at developers.giphy.com, then set <code>VITE_GIPHY_API_KEY</code> in your environment (see the README) and restart the app.</p>}
+        </section>
+      </div>}
 
       {shortcutsOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShortcutsOpen(false) }}>
         <section className="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
