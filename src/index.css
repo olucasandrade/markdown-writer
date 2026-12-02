@@ -271,3 +271,14 @@ kbd { font-family: 'Geist Mono', monospace; font-size: 10px; font-weight: 400; b
   .more-menu { position: fixed; top: 106px; right: 12px; left: auto; }
   .built-by { margin-right: 34px; }
 }
+
+/* Blog MDX preview: the blog's own styles live in a shadow root (src/blog-preview). */
+.preview-pane.blog-mode { padding: 0; background: #ffffff; }
+:root[data-theme='dark'] .preview-pane.blog-mode { background: #111827; }
+.blog-preview-loading { padding: 40px; color: var(--ink-soft); font-size: 13px; }
+.preview-settings { width: 300px; padding: 12px; display: grid; gap: 8px; }
+.preview-settings label { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; }
+.preview-settings input { height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--ink); font-family: 'Geist Mono', monospace; font-size: 12px; }
+.preview-settings p { margin: 0; color: var(--ink-soft); font-size: 11px; line-height: 1.5; }
+.preview-settings code { font-family: 'Geist Mono', monospace; font-size: 10.5px; overflow-wrap: anywhere; }
+.preview-settings button { padding: 7px 9px; font-size: 11px; color: var(--ink-soft); }

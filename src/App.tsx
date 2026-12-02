@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
@@ -14,6 +14,7 @@ import {
   FilePdf,
   FileZip,
   FolderOpen,
+  GearSix,
   Gif,
   Image,
   Keyboard,
@@ -42,12 +43,24 @@ import {
 
 const STORAGE_KEY = 'inkwell.drafts.v1'
 const THEME_KEY = 'inkwell.theme'
+const PREVIEW_STYLE_KEY = 'inkwell.previewStyle'
+const BLOG_ASSET_BASE_KEY = 'inkwell.blogAssetBase'
+
+// The Blog preview (MDX compiler, Prism, blog styles) loads only when it is first used.
+const BlogPreview = lazy(() => import('./blog-preview/BlogPreview'))
+// Root that /static/... image paths resolve against in the Blog preview. `npm run dev` with
+// BLOG_PUBLIC_DIR set serves that folder at /blog-public; otherwise use the published site.
+const DEFAULT_BLOG_ASSET_BASE = (import.meta.env.VITE_BLOG_ASSET_BASE as string | undefined) || 'https://olucasandrade.com'
 
 type Draft = { id: string; title: string; content: string; updatedAt: number; assetPaths?: string[] }
 type StoredAsset = { path: string; name: string; type: string; blob: Blob }
 type GifResult = { id: string; title: string; images: { fixed_height_small: { url: string }; downsized: { url: string } } }
 type ViewMode = 'write' | 'split' | 'preview'
+type PreviewStyle = 'markdown' | 'blog'
 type SaveState = 'saved' | 'saving' | 'error'
+// File System Access API (Chromium). Lets "Open a file" write edits back to the same file.
+type WritableFileHandle = { name: string; getFile: () => Promise<File>; createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }
+type FilePickerWindow = Window & { showOpenFilePicker?: (options?: object) => Promise<WritableFileHandle[]> }
 
 const GIPHY_API_KEY = import.meta.env.VITE_GIPHY_API_KEY as string | undefined
 
@@ -70,7 +83,7 @@ Write in **Markdown**, keep an eye on the live preview, and use shortcuts for th
 Start a new draft when you are ready.`
 
 const shortcuts = [
-  ['New draft', '⌥ ⌘ N'], ['Export Markdown', '⌘ S'], ['Toggle preview', '⌘ P'],
+  ['New draft', '⌥ ⌘ N'], ['Save to file or export Markdown', '⌘ S'], ['Toggle preview', '⌘ P'],
   ['Bold', '⌘ B'], ['Italic', '⌘ I'], ['Insert link', '⌥ ⌘ L'],
   ['Heading 1, 2, or 3', '⌥ ⌘ 1 / 2 / 3'], ['Inline code', '⌘ E'], ['Code block', '⌥ ⌘ C'],
   ['Bulleted list', '⇧ ⌘ U'], ['Numbered list', '⇧ ⌘ O'], ['Task list', '⌥ ⌘ T'],
@@ -170,6 +183,10 @@ export default function App() {
   const [dark, setDark] = useState(() => localStorage.getItem(THEME_KEY) !== 'light')
   const [assets, setAssets] = useState<StoredAsset[]>([])
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({})
+  const [previewStyle, setPreviewStyle] = useState<PreviewStyle>(() => localStorage.getItem(PREVIEW_STYLE_KEY) === 'blog' ? 'blog' : 'markdown')
+  const [blogAssetBase, setBlogAssetBase] = useState(() => localStorage.getItem(BLOG_ASSET_BASE_KEY) ?? DEFAULT_BLOG_ASSET_BASE)
+  const [previewSettingsOpen, setPreviewSettingsOpen] = useState(false)
+  const fileHandles = useRef(new Map<string, WritableFileHandle>())
   const [previewContent, setPreviewContent] = useState(() => (drafts.find((draft) => draft.id === activeId) ?? drafts[0]).content)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLElement>(null)
@@ -234,6 +251,17 @@ export default function App() {
     }, 450)
     return () => clearTimeout(timer)
   }, [drafts])
+
+  useEffect(() => {
+    localStorage.setItem(PREVIEW_STYLE_KEY, previewStyle)
+    localStorage.setItem(BLOG_ASSET_BASE_KEY, blogAssetBase)
+  }, [previewStyle, blogAssetBase])
+
+  const resolveBlogAsset = useCallback((src: string) => {
+    if (assetUrls[src]) return assetUrls[src]
+    if (src.startsWith('/') && !src.startsWith('//') && blogAssetBase.trim()) return `${blogAssetBase.trim().replace(/\/+$/, '')}${src}`
+    return src
+  }, [assetUrls, blogAssetBase])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -517,19 +545,44 @@ export default function App() {
     }
   }
 
-  const importFile = async (file?: File) => {
+  const importFile = async (file?: File, handle?: WritableFileHandle) => {
     if (!file) return
     try {
       const content = await file.text()
       const title = file.name.replace(/\.(md|mdx|markdown|txt)$/i, '').replace(/[-_]+/g, ' ')
       const draft: Draft = { id: crypto.randomUUID(), title, content, updatedAt: Date.now() }
+      if (handle) fileHandles.current.set(draft.id, handle)
       setDrafts((current) => [draft, ...current])
       setActiveId(draft.id)
-      notify(`Opened ${file.name}`)
+      notify(handle ? `Opened ${file.name}. ⌘ S saves back to it.` : `Opened ${file.name}`)
     } catch {
       notify('That document could not be opened')
     }
   }
+
+  const openFile = async () => {
+    const picker = (window as FilePickerWindow).showOpenFilePicker
+    if (!picker) { fileInputRef.current?.click(); return }
+    try {
+      const [handle] = await picker({ types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.mdx', '.markdown'], 'text/plain': ['.txt'] } }] })
+      await importFile(await handle.getFile(), handle)
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') notify('That document could not be opened')
+    }
+  }
+
+  const saveDraft = useCallback(async () => {
+    const handle = fileHandles.current.get(activeDraft.id)
+    if (!handle) { exportDraft('md'); return }
+    try {
+      const writable = await handle.createWritable()
+      await writable.write(activeDraft.content)
+      await writable.close()
+      notify(`Saved ${handle.name}`)
+    } catch {
+      notify(`Could not save ${handle.name}. Use Export instead.`)
+    }
+  }, [activeDraft, exportDraft, notify])
 
   const syncScroll = (source: 'editor' | 'preview') => {
     if (viewMode !== 'split' || syncingScroll.current || !editorRef.current || !previewRef.current) return
@@ -577,15 +630,15 @@ export default function App() {
       else if (mod && event.altKey && key === 'l') { event.preventDefault(); insertText('[', '](https://)', 'link text') }
       else if (mod && key === 'e') { event.preventDefault(); toggleInline('`', 'code') }
       else if (mod && event.altKey && ['1', '2', '3'].includes(key)) { event.preventDefault(); formatHeading(Number(key)) }
-      else if (mod && key === 's') { event.preventDefault(); exportDraft('md') }
+      else if (mod && key === 's') { event.preventDefault(); void saveDraft() }
       else if (mod && event.altKey && key === 'n') { event.preventDefault(); newDraft() }
       else if (mod && key === 'p') { event.preventDefault(); setViewMode((current) => current === 'write' ? 'split' : 'write') }
       else if (mod && key === '/') { event.preventDefault(); setShortcutsOpen(true) }
-      else if (event.key === 'Escape') { setShortcutsOpen(false); setDeleteOpen(false); setExportOpen(false); setMoreOpen(false); setSidebarOpen(false); setGifOpen(false) }
+      else if (event.key === 'Escape') { setShortcutsOpen(false); setDeleteOpen(false); setExportOpen(false); setMoreOpen(false); setSidebarOpen(false); setGifOpen(false); setPreviewSettingsOpen(false) }
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [exportDraft, formatHeading, formatList, insertAtCursor, insertText, newDraft, toggleInline, transformLines])
+  }, [formatHeading, formatList, insertAtCursor, insertText, newDraft, saveDraft, toggleInline, transformLines])
 
   const runMoreAction = (action: () => void) => { action(); setMoreOpen(false) }
 
@@ -615,7 +668,7 @@ export default function App() {
           {!filteredDrafts.length && <div className="empty-search">No drafts match “{query}”.</div>}
         </nav>
         <div className="sidebar-footer">
-          <button className="footer-action" onClick={() => fileInputRef.current?.click()}><FolderOpen size={17} />Open a file</button>
+          <button className="footer-action" onClick={() => void openFile()}><FolderOpen size={17} />Open a file</button>
           <button className="footer-action" onClick={() => setShortcutsOpen(true)}><Keyboard size={17} />Shortcuts<kbd>⌘ /</kbd></button>
           <a className="built-by" href="https://olucasandrade.com/blog" target="_blank" rel="noreferrer">
             <img src="./lucas-andrade.png" alt="" /><span>built by <strong>Lucas Andrade</strong></span><ArrowSquareOut size={12} />
@@ -638,6 +691,19 @@ export default function App() {
               <button className={viewMode === 'split' ? 'selected' : ''} onClick={() => setViewMode('split')}>Split</button>
               <button className={viewMode === 'preview' ? 'selected' : ''} onClick={() => setViewMode('preview')}>Preview</button>
             </div>
+            {viewMode !== 'write' && <div className="view-switcher" aria-label="Preview style">
+              <button className={previewStyle === 'markdown' ? 'selected' : ''} onClick={() => setPreviewStyle('markdown')} title="Default Markdown preview">Markdown</button>
+              <button className={previewStyle === 'blog' ? 'selected' : ''} onClick={() => setPreviewStyle('blog')} title="Render as MDX in the olucasandrade.com blog style">Blog</button>
+            </div>}
+            {viewMode !== 'write' && previewStyle === 'blog' && <div className="export-wrap">
+              <button className="icon-button" onClick={() => setPreviewSettingsOpen((current) => !current)} aria-label="Blog preview settings" aria-expanded={previewSettingsOpen} title="Blog preview settings"><GearSix size={17} /></button>
+              {previewSettingsOpen && <div className="export-menu preview-settings">
+                <label htmlFor="blog-asset-base">Image root</label>
+                <input id="blog-asset-base" value={blogAssetBase} onChange={(event) => setBlogAssetBase(event.target.value)} placeholder="https://olucasandrade.com" spellCheck={false} />
+                <p>Paths like <code>/static/images/…</code> load from here. Run <code>BLOG_PUBLIC_DIR=~/blog/public npm run dev</code> and use <code>/blog-public</code> for local images.</p>
+                {blogAssetBase !== DEFAULT_BLOG_ASSET_BASE && <button onClick={() => setBlogAssetBase(DEFAULT_BLOG_ASSET_BASE)}>Reset to {DEFAULT_BLOG_ASSET_BASE}</button>}
+              </div>}
+            </div>}
             <button className="icon-button delete-button" onClick={() => setDeleteOpen(true)} aria-label="Delete draft"><Trash size={17} /></button>
             <div className="export-wrap">
               <button className="export-button" onClick={() => setExportOpen((current) => !current)} aria-expanded={exportOpen} disabled={exportingPdf}>
@@ -693,11 +759,15 @@ export default function App() {
               onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); addMedia(event.clipboardData.files) } }}
               placeholder="Start writing..." aria-label="Markdown editor" spellCheck />
           </div>}
-          {viewMode !== 'write' && <article ref={previewRef} className="preview-pane markdown-body" onScroll={() => { if (userScrolled('preview')) syncScroll('preview') }}
-            onWheel={() => markGesture('preview')} onPointerDown={() => { previewDragging.current = true; markGesture('preview') }} onPointerUp={() => { previewDragging.current = false }} onPointerCancel={() => { previewDragging.current = false }}><Markdown content={previewContent} assetUrls={assetUrls} /></article>}
+          {viewMode !== 'write' && <article ref={previewRef} className={`preview-pane ${previewStyle === 'blog' ? 'blog-mode' : 'markdown-body'}`} onScroll={() => { if (userScrolled('preview')) syncScroll('preview') }}
+            onWheel={() => markGesture('preview')} onPointerDown={() => { previewDragging.current = true; markGesture('preview') }} onPointerUp={() => { previewDragging.current = false }} onPointerCancel={() => { previewDragging.current = false }}>
+            {previewStyle === 'blog'
+              ? <Suspense fallback={<p className="blog-preview-loading">Loading blog preview...</p>}><BlogPreview content={previewContent} dark={dark} resolveAsset={resolveBlogAsset} /></Suspense>
+              : <Markdown content={previewContent} assetUrls={assetUrls} />}
+          </article>}
         </section>
 
-        <footer className="status-bar"><span>{words.toLocaleString()} words</span><span>{readingMinutes} min read</span><span className="status-spacer" /><span>Markdown + MDX</span><button onClick={() => setShortcutsOpen(true)} aria-label="Show keyboard shortcuts"><Keyboard size={15} /></button></footer>
+        <footer className="status-bar"><span>{words.toLocaleString()} words</span><span>{readingMinutes} min read</span><span className="status-spacer" /><span>{previewStyle === 'blog' && viewMode !== 'write' ? 'Blog MDX preview' : 'Markdown + MDX'}</span><button onClick={() => setShortcutsOpen(true)} aria-label="Show keyboard shortcuts"><Keyboard size={15} /></button></footer>
       </main>
 
       <div className="pdf-render" ref={pdfRef} aria-hidden="true"><article className="markdown-body"><Markdown content={previewContent} assetUrls={assetUrls} /></article></div>
